@@ -24,6 +24,10 @@ class BridgeUnitTests(unittest.TestCase):
         self.assertEqual(original["metadata.json"], copy["metadata.json"])
         self.assertNotEqual(original["applet.js"], copy["applet.js"])
         self.assertIn(b"orderedButtonsForCategory", copy["appUtils.js"])
+        self.assertIn(b"_mmsSearchEditKey", copy["applet.js"])
+        self.assertIn(b"_mmsSearchSnapshotCurrent", copy["applet.js"])
+        self.assertIn(b"this.menu.addChildMenu(popup)", copy["applet.js"])
+        self.assertIn(b"St.Clipboard.get_default()", copy["applet.js"])
         for filename in FILES:
             self.assertEqual(original[filename], (SYSTEM / filename).read_bytes())
 

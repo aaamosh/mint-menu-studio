@@ -154,6 +154,239 @@ function orderedButtonsForCategory(buttons, category) {
         } else {
             this.orderDirty = true;''')
 
+    # St.Entry lives inside the modal panel menu, not a regular application
+    # window. Handle ordinary editing keys before the menu's navigation and
+    # keybinding dispatch. The context popup is a child of the *same* menu
+    # manager, so it does not introduce a second modal grab.
+    applet = substitute_once(applet,
+'''    _onMenuKeyPress(actor, event) {
+        let symbol = event.get_key_symbol();''',
+'''    _onMenuKeyPress(actor, event) {
+        if (this._mmsSearchEditKey(actor, event))
+            return Clutter.EVENT_STOP;
+        let symbol = event.get_key_symbol();''')
+
+    applet = substitute_once(applet,
+'''        this.searchEntryText.connect('key-press-event', this._onMenuKeyPress.bind(this));
+        this._previousSearchPattern = "";''',
+'''        this.searchEntryText.connect('key-press-event', this._onMenuKeyPress.bind(this));
+        this._mmsInstallSearchEditing();
+        this._previousSearchPattern = "";''')
+
+    applet = substitute_once(applet,
+'''    _onOpenStateChanged(menu, open) {
+        if (open) {''',
+'''    _onOpenStateChanged(menu, open) {
+        this._mmsSearchEpoch = (this._mmsSearchEpoch || 0) + 1;
+        if (!open && this._mmsSearchMenu && this._mmsSearchMenu.isOpen)
+            this._mmsSearchMenu.close(false);
+        if (open) {
+            this.searchEntryText.set_selection(-1, -1);''')
+
+    applet = substitute_once(applet,
+'''    on_applet_removed_from_panel () {
+        Main.keybindingManager.removeXletHotKey(this, "overlay-key");''',
+'''    on_applet_removed_from_panel () {
+        this._mmsDestroySearchMenu();
+        Main.keybindingManager.removeXletHotKey(this, "overlay-key");''')
+
+    applet = substitute_once(applet,
+'''    destroy() {
+        this.actor._delegate = null;
+        this.menu.destroy();''',
+'''    destroy() {
+        this._mmsDestroySearchMenu();
+        this.actor._delegate = null;
+        this.menu.destroy();''')
+
+    applet = substitute_once(applet,
+'''    resetSearch(){
+        this.searchEntry.set_text("");
+    }''',
+'''    _mmsSearchSnapshot() {
+        const field = this.searchEntryText;
+        return {field, epoch: this._mmsSearchEpoch,
+                text: field.get_text(), cursor: field.get_cursor_position(),
+                bound: field.get_selection_bound()};
+    }
+
+    _mmsSearchSnapshotCurrent(snapshot) {
+        return this.menu.isOpen && snapshot.field === this.searchEntryText &&
+            snapshot.epoch === this._mmsSearchEpoch &&
+            snapshot.field.get_text() === snapshot.text;
+    }
+
+    _mmsSearchRestore(snapshot) {
+        if (!this._mmsSearchSnapshotCurrent(snapshot))
+            return false;
+        snapshot.field.grab_key_focus();
+        snapshot.field.set_cursor_position(snapshot.cursor);
+        snapshot.field.set_selection_bound(snapshot.bound);
+        return true;
+    }
+
+    _mmsSearchEdit(action) {
+        const field = this.searchEntryText;
+        if (!this.menu.isOpen || field.has_preedit())
+            return;
+        const clipboard = St.Clipboard.get_default();
+        const kind = St.ClipboardType.CLIPBOARD;
+        if (action === "all") {
+            field.set_selection(0, -1);
+        } else if (action === "copy" || action === "cut") {
+            const selected = field.get_selection();
+            if (!selected)
+                return;
+            clipboard.set_text(kind, selected);
+            if (action === "cut")
+                field.delete_selection();
+        } else if (action === "paste") {
+            const snapshot = this._mmsSearchSnapshot();
+            clipboard.get_text(kind, (_clipboard, value) => {
+                // A slow clipboard owner must not insert into a newly
+                // opened menu, or replace a selection changed meanwhile.
+                if (typeof value !== "string" || !value ||
+                    !this._mmsSearchSnapshotCurrent(snapshot) ||
+                    field.get_cursor_position() !== snapshot.cursor ||
+                    field.get_selection_bound() !== snapshot.bound ||
+                    global.stage.get_key_focus() !== field)
+                    return;
+                const line = Array.from(value.replace(/[\\r\\n\\t]+/g, " ")
+                    .replace(/\\u0000/g, "")).slice(0, 4096).join("");
+                if (!line)
+                    return;
+                field.delete_selection();
+                field.insert_text(line, field.get_cursor_position());
+            });
+        }
+    }
+
+    _mmsSearchEditKey(actor, event) {
+        if (actor !== this.searchEntryText || !this.menu.isOpen ||
+            actor.has_preedit())
+            return false;
+        const state = Cinnamon.get_event_state(event);
+        const ctrl = !!(state & Clutter.ModifierType.CONTROL_MASK);
+        const shift = !!(state & Clutter.ModifierType.SHIFT_MASK);
+        const foreign = Clutter.ModifierType.MOD1_MASK |
+            Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK |
+            Clutter.ModifierType.META_MASK;
+        if (state & foreign)
+            return false;
+        const key = event.get_key_symbol();
+        let action = null;
+        if (ctrl) {
+            switch (key) {
+                case Clutter.KEY_a: case Clutter.KEY_A:
+                case Clutter.KEY_Cyrillic_ef: case Clutter.KEY_Cyrillic_EF: action = "all"; break;
+                case Clutter.KEY_c: case Clutter.KEY_C:
+                case Clutter.KEY_Cyrillic_es: case Clutter.KEY_Cyrillic_ES: action = "copy"; break;
+                case Clutter.KEY_x: case Clutter.KEY_X:
+                case Clutter.KEY_Cyrillic_che: case Clutter.KEY_Cyrillic_CHE: action = "cut"; break;
+                case Clutter.KEY_v: case Clutter.KEY_V:
+                case Clutter.KEY_Cyrillic_em: case Clutter.KEY_Cyrillic_EM: action = "paste"; break;
+                case Clutter.KEY_Insert: action = "copy"; break;
+            }
+        } else if (shift) {
+            if (key === Clutter.KEY_Insert) action = "paste";
+            if (key === Clutter.KEY_Delete) action = "cut";
+            if (key === Clutter.KEY_F10) {
+                this._mmsOpenSearchMenu();
+                return true;
+            }
+        }
+        if (!action)
+            return false;
+        this._mmsSearchEdit(action);
+        return true;
+    }
+
+    _mmsInstallSearchEditing() {
+        const press = (_actor, event) =>
+            event.get_button() === 3 && this.menu.isOpen ?
+                Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
+        const release = (_actor, event) => {
+            if (event.get_button() !== 3 || !this.menu.isOpen)
+                return Clutter.EVENT_PROPAGATE;
+            const epoch = this._mmsSearchEpoch;
+            // Do not change the active popup while Clutter still holds the
+            // implicit grab for the right-button gesture.
+            Mainloop.idle_add(() => {
+                if (this.menu.isOpen && epoch === this._mmsSearchEpoch)
+                    this._mmsOpenSearchMenu();
+                return false;
+            });
+            return Clutter.EVENT_STOP;
+        };
+        for (const actor of [this.searchEntry, this.searchEntryText]) {
+            actor.connect('button-press-event', press);
+            actor.connect('button-release-event', release);
+        }
+    }
+
+    _mmsOpenSearchMenu() {
+        if (!this.menu.isOpen || this.searchEntryText.has_preedit())
+            return;
+        this._mmsSearchMenuSnapshot = this._mmsSearchSnapshot();
+        if (!this._mmsSearchMenu) {
+            const popup = new PopupMenu.PopupMenu(this.searchEntry, St.Side.TOP);
+            popup.setCustomStyleClass("entry-context-menu");
+            this._mmsSearchMenuItems = new Map();
+            for (const [label, action] of [
+                [_("Cut"), "cut"], [_("Copy"), "copy"],
+                [_("Paste"), "paste"], [_("Select All"), "all"]
+            ]) {
+                const item = popup.addAction(label, () => {
+                    const snapshot = this._mmsSearchMenuSnapshot;
+                    Mainloop.idle_add(() => {
+                        if (snapshot && this._mmsSearchRestore(snapshot))
+                            this._mmsSearchEdit(action);
+                        return false;
+                    });
+                });
+                this._mmsSearchMenuItems.set(action, item);
+            }
+            Main.uiGroup.add_actor(popup.actor);
+            popup.actor.hide();
+            this.menu.addChildMenu(popup);
+            popup.connect('open-state-changed', (_popup, open) => {
+                if (!open) {
+                    // Cinnamon marks the pop to absorb the triggering event.
+                    // Clear it after that event, not on the next editing key.
+                    Mainloop.idle_add(() => {
+                        if (this.menu.isOpen && this.menuManager._activeMenu === this.menu &&
+                            this._mmsSearchMenu === popup && !popup.isOpen)
+                            this.menuManager._didPop = false;
+                        return false;
+                    });
+                }
+            });
+            this._mmsSearchMenu = popup;
+        }
+        const selected = !!this.searchEntryText.get_selection();
+        this._mmsSearchMenuItems.get("cut").setSensitive(selected);
+        this._mmsSearchMenuItems.get("copy").setSensitive(selected);
+        this._mmsSearchMenuItems.get("all").setSensitive(!!this.searchEntryText.get_text());
+        this._mmsSearchMenu.open(false);
+    }
+
+    _mmsDestroySearchMenu() {
+        const popup = this._mmsSearchMenu;
+        this._mmsSearchMenu = null;
+        this._mmsSearchMenuSnapshot = null;
+        this._mmsSearchEpoch = (this._mmsSearchEpoch || 0) + 1;
+        if (popup) {
+            if (popup.isOpen)
+                popup.close(false);
+            this.menu.removeChildMenu(popup);
+            popup.destroy();
+        }
+    }
+
+    resetSearch(){
+        this.searchEntry.set_text("");
+    }''')
+
     return {**upstream,
             "applet.js": applet.encode("utf-8"),
             "appUtils.js": utils.encode("utf-8")}

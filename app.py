@@ -9,7 +9,7 @@ import traceback
 from pathlib import Path
 
 if "--version" in sys.argv:
-    print("Mint Menu Studio 1.2.0")
+    print("Mint Menu Studio 1.3.0")
     raise SystemExit(0)
 
 import gi
@@ -19,7 +19,7 @@ from gi.repository import Gtk, Gdk, Gio, GLib, Pango
 
 from menu_backend import Backend, BackendError, ConflictError
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 APP_ID = "ru.amosh.MenuStudio"
 DRAG_TYPE = "application/x-mint-menu-studio-apps"
 CATEGORY_DRAG_TYPE = "application/x-mint-menu-studio-category"

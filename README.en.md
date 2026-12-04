@@ -60,6 +60,12 @@ cinnamon-dbus-command ReloadXlet menu@cinnamon.org APPLET
 
 Without the adapter, Cinnamon returns to its built-in sorting. A plain editor update does not enable, disable, or replace an existing adapter.
 
+## Editing the native Cinnamon search entry
+
+The optional adapter also supports Ctrl+A/C/X/V, Ctrl+Insert, Shift+Insert, and Shift+Delete in the stock menu's search entry. Right-click (or Shift+F10) opens a Cut/Copy/Paste/Select All context menu. Russian-layout counterparts are recognized. Clipboard input is single-line; delayed clipboard replies are discarded when the menu closes or the selection changes. The stock modal grab remains intact.
+
+Global shortcuts and third-party dictation are not guaranteed while the menu is modal. Direct dictation targeting requires a separate integration and is not included in this release.
+
 ## Basic usage
 
 1. Drag categories up or down in the left panel.
@@ -98,4 +104,4 @@ The editor and its own managed optional adapter are removed. Personal menu custo
 
 The editor and adapter generator are licensed under **MIT**. Original Cinnamon sources are **not shipped** in this repository. Locally generated modified Cinnamon applet files retain the relevant upstream Cinnamon license obligations.
 
-Version **1.2.0**.
+Version **1.3.0**.
